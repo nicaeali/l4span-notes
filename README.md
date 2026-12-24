@@ -1,5 +1,15 @@
 # L4Span Notes
 
+- After copying the disk image, `docker` was not opened. OpenCode recommended this:
+```
+getent group docker
+```
+```
+sudo groupadd --system docker  # Only if getent printed nothing
+sudo systemctl start docker.socket docker.service
+sudo docker ps
+```
+
 - Add user to the `docker` group:
 ```
 sudo usermod -aG docker gulec
@@ -9,7 +19,7 @@ Log out after that.
 
 - List the named network namespaces, and create namespace for `ue1` if it does not exist:
 ```
-ip nets list
+ip netns list
 sudo ip netns add ue1
 ```
 
@@ -27,7 +37,7 @@ This is AMF's IP address. Host bridge's address is 10.53.1.1
 
 ---
 
-## Deployment Notes 
+## Deployment Notes - skip if you are using already deployed profile
 
 - Create a directory on the node:
 ```
@@ -35,6 +45,15 @@ sudo mkdir /local/l4span
 sudo chown "$(id -un)" /local/l4span
 cd /local/l4span
 mkdir results
+```
+
+- Clone and build baseline srsRAN:
+```
+cd /local/l4span
+git clone https://github.com/srsran/srsRAN_Project.git srsran-baseline
+git -C srsran-baseline checkout 9d5dd742a70e82c0813c34f57982f9507f1b6d5d
+cmake -S srsran-baseline -B build-baseline -DENABLE_ZEROMQ=ON
+cmake --build build-baseline --target srscu srsdu
 ```
 
 - Clone and build L4Span srsRAN:
@@ -115,4 +134,25 @@ findmnt -T /opt
 findmnt -T /local/l4span
 du -sh /local/l4span/build-l4span
 find /local/l4span/build-l4span -type f \( -name srscu -o -name srsdu \) -executable -print
+```
+
+--- 
+
+## Experiment Notes
+
+- Bring up the CU and DU:
+```
+sudo /local/l4span/build-l4span/apps/cu/srscu -c /local/l4span/cu.yml
+sudo /local/l4span/build-l4span/apps/du/srsdu -c /local/l4span/du.yml
+```
+
+- Bring up the UE:
+```
+sudo /opt/srsRAN_4G/build/srsue/src/srsue /etc/srsran/ue.conf
+```
+
+- Change the inactivity timer of UE (default is 120 seconds):
+```
+cu_cp:
+  inactivity_timer: 600  
 ```
