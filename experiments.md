@@ -117,7 +117,7 @@ rtt min/avg/max/mdev = 22.727/33.289/44.036/6.958 ms
 
 * So, idle RTTs are almost the same for both baseline and L4Span RTTs.
 
-## TCP Downlink Comparison
+## TCP CUBIC Downlink Comparison
 
 ### Baseline RAN
 
@@ -135,14 +135,6 @@ sudo /opt/srsRAN_4G/build/srsue/src/srsue /etc/srsran/ue.conf
 ```
 docker exec open5gs_5gc iperf3 -s -B 10.45.1.1
 ```
-- UE start one 300-second TCP download:
-```
-sudo ip netns exec ue1 iperf3 -c 10.45.1.1 -R -t 300 | tee /local/l4span/results/baseline-01-iperf.txt
-```
-- Ping UE:
-```
-docker exec open5gs_5gc ping -D -c 300 10.45.1.2 | tee /local/l4span/results/baseline-01-ping.txt
-```
 - Sample the sender’s TCP stats once per 0.2 second:
 ```
 while true; do
@@ -151,6 +143,15 @@ while true; do
   sleep 0.2
 done | tee /local/l4span/results/baseline-01-ss.txt
 ```
+- UE start one 300-second TCP download:
+```
+sudo ip netns exec ue1 iperf3 -c 10.45.1.1 -R -t 300 | tee /local/l4span/results/baseline-01-iperf.txt
+```
+- Ping UE:
+```
+docker exec open5gs_5gc ping -D -c 300 10.45.1.2 | tee /local/l4span/results/baseline-01-ping.txt
+```
+
 
 *Issue:* To be able to kill `iperf`:
 ```
@@ -185,14 +186,6 @@ sudo /opt/srsRAN_4G/build/srsue/src/srsue /etc/srsran/ue.conf
 ```
 docker exec open5gs_5gc iperf3 -s -B 10.45.1.1
 ```
-- UE start one 300-second TCP download:
-```
-sudo ip netns exec ue1 iperf3 -c 10.45.1.1 -R -t 300 | tee /local/l4span/results/l4span-01-iperf.txt
-```
-- Ping UE:
-```
-docker exec open5gs_5gc ping -D -c 300 10.45.1.2 | tee /local/l4span/results/l4span-01-ping.txt
-```
 - Sample the sender’s TCP stats once per 0.2 second:
 ```
 while true; do
@@ -201,13 +194,20 @@ while true; do
   sleep 0.2
 done | tee /local/l4span/results/l4span-01-ss.txt
 ```
+- UE start one 300-second TCP download:
+```
+sudo ip netns exec ue1 iperf3 -c 10.45.1.1 -R -t 300 | tee /local/l4span/results/l4span-01-iperf.txt
+```
+- Ping UE:
+```
+docker exec open5gs_5gc ping -D -c 300 10.45.1.2 | tee /local/l4span/results/l4span-01-ping.txt
+```
 
 *Issue:* To be able to kill `iperf`:
 ```
 docker exec open5gs_5gc pgrep -a -x iperf3
 docker exec open5gs_5gc kill -TERM <PID>
 ```
-
 - To keep the queue occupancy log:
 ```
 sudo cp /tmp/du.log /local/l4span/results/l4span-01-du.log
@@ -217,4 +217,196 @@ grep -m 5 'queued_bytes=' /local/l4span/results/l4span-01-du.log
 * Transfer experiment results:
 ```
 scp -r gulec@pc720.emulab.net:/local/l4span/results .
+```
+
+* To run and analyze the logs of this downlink 300-seconds TCP CUBIC runs, run the following:
+```
+python3 summarize.py cubic-downlink-300s
+```
+
+## TCP Prague Downlink Comparison
+
+- First, run the following to see if Prague is actually used:
+```
+uname -r
+docker exec open5gs_5gc sysctl net.ipv4.tcp_available_congestion_control net.ipv4.tcp_ecn
+sudo ip netns exec ue1 sysctl net.ipv4.tcp_available_congestion_control net.ipv4.tcp_ecn
+modinfo tcp_prague
+```
+
+- Download and verify the kernel package:
+```
+mkdir -p "$HOME/prague-kernel"
+cd "$HOME/prague-kernel"
+
+curl -fLO https://github.com/L4STeam/linux/releases/download/l4steam-6.12.y-build/l4s-l4steam-6.12.y.zip
+
+printf '%s\n' 'f1912e43c25183d8a91c4d5306c55855c994453b03f7ceee5333d640e3da9166  l4s-l4steam-6.12.y.zip' |
+  sha256sum -c - &&
+  unzip -n l4s-l4steam-6.12.y.zip
+```
+
+- Install the kernel and update GRUB:
+```
+(
+  cd "$HOME/prague-kernel" || exit 1
+  mapfile -t images < <(find . -type f -name 'linux-image-*_amd64.deb' ! -name '*-dbg_*')
+
+  if [ "${#images[@]}" -ne 1 ]; then
+    printf 'Expected one kernel image; found %s\n' "${#images[@]}"
+    find . -type f -name '*.deb' -print
+    exit 1
+  fi
+
+  sudo apt install "${images[0]}" && sudo update-grub
+)
+```
+```
+sudo reboot
+```
+
+- Verify TCP Prague after reconnecting
+```
+uname -r
+sudo modprobe tcp_prague
+sysctl net.ipv4.tcp_available_congestion_control
+sysctl net.ipv4.tcp_ecn_option
+```
+
+- After reboot, create `ue1` namespace again:
+```
+sudo ip netns add ue1
+```
+
+- Bring up the core network again:
+```
+cd /opt/ocudu/docker
+docker compose up 5gc
+```
+
+- Enable Prague and AccECN:
+```
+docker exec open5gs_5gc sysctl -w net.ipv4.tcp_ecn=3 net.ipv4.tcp_congestion_control=prague
+sudo ip netns exec ue1 sysctl -w net.ipv4.tcp_ecn=3 net.ipv4.tcp_congestion_control=prague
+```
+
+- To bring up the baseline RAN:
+```
+sudo /local/l4span/build-baseline/apps/cu/srscu -c /local/l4span/cu.yml
+sudo /local/l4span/build-baseline/apps/du/srsdu -c /local/l4span/du.yml
+```
+
+- Bring up the UE:
+```
+sudo /opt/srsRAN_4G/build/srsue/src/srsue /etc/srsran/ue.conf
+```
+
+- Create the Prague results folder:
+```
+mkdir -p /local/l4span/results/prague-downlink-300s
+```
+
+### Baseline RAN
+
+- To bring up the baseline RAN:
+```
+sudo /local/l4span/build-baseline/apps/cu/srscu -c /local/l4span/cu.yml
+sudo /local/l4span/build-baseline/apps/du/srsdu -c /local/l4span/du.yml
+```
+
+- Bring up the UE:
+```
+sudo /opt/srsRAN_4G/build/srsue/src/srsue /etc/srsran/ue.conf
+```
+- Start the `iperf3` server:
+```
+docker exec open5gs_5gc iperf3 -s -B 10.45.1.1
+```
+- Sample the sender’s TCP stats once per 0.2 second:
+```
+while true; do
+  date +%T.%3N
+  docker exec open5gs_5gc ss -tin 'sport = :5201'
+  sleep 0.2
+done | tee /local/l4span/results/prague-downlink-300s/baseline-01-ss.txt
+```
+- UE start one 300-second TCP download:
+```
+sudo ip netns exec ue1 iperf3 -c 10.45.1.1 -R -t 300 | tee /local/l4span/results/prague-downlink-300s/baseline-01-iperf.txt
+```
+- Ping UE:
+```
+docker exec open5gs_5gc ping -D -c 300 10.45.1.2 | tee /local/l4span/results/prague-downlink-300s/baseline-01-ping.txt
+```
+
+
+*Issue:* To be able to kill `iperf`:
+```
+docker exec open5gs_5gc pgrep -a -x iperf3
+docker exec open5gs_5gc kill -TERM <PID>
+```
+
+- To keep the queue occupancy log:
+```
+sudo cp /tmp/du.log /local/l4span/results/prague-downlink-300s/baseline-01-du.log
+grep -m 5 'queued_bytes=' /local/l4span/results/prague-downlink-300s/baseline-01-du.log
+```
+
+* Transfer experiment results:
+```
+scp -r gulec@pc720.emulab.net:/local/l4span/results/prague-downlink-300s .
+```
+
+### L4Span RAN
+
+- To bring up the L4Span RAN:
+```
+sudo /local/l4span/build-l4span/apps/cu/srscu -c /local/l4span/cu.yml
+sudo /local/l4span/build-l4span/apps/du/srsdu -c /local/l4span/du.yml
+```
+
+- Bring up the UE:
+```
+sudo /opt/srsRAN_4G/build/srsue/src/srsue /etc/srsran/ue.conf
+```
+- Start the `iperf3` server:
+```
+docker exec open5gs_5gc iperf3 -s -B 10.45.1.1
+```
+- Sample the sender’s TCP stats once per 0.2 second:
+```
+while true; do
+  date +%T.%3N
+  docker exec open5gs_5gc ss -tin 'sport = :5201'
+  sleep 0.2
+done | tee /local/l4span/results/prague-downlink-300s/l4span-01-ss.txt
+```
+- UE start one 300-second TCP download:
+```
+sudo ip netns exec ue1 iperf3 -c 10.45.1.1 -R -t 300 | tee /local/l4span/results/prague-downlink-300s/l4span-01-iperf.txt
+```
+- Ping UE:
+```
+docker exec open5gs_5gc ping -D -c 300 10.45.1.2 | tee /local/l4span/results/prague-downlink-300s/l4span-01-ping.txt
+```
+
+*Issue:* To be able to kill `iperf`:
+```
+docker exec open5gs_5gc pgrep -a -x iperf3
+docker exec open5gs_5gc kill -TERM <PID>
+```
+- To keep the queue occupancy log:
+```
+sudo cp /tmp/du.log /local/l4span/results/prague-downlink-300s/l4span-01-du.log
+grep -m 5 'queued_bytes=' /local/l4span/results/prague-downlink-300s/l4span-01-du.log
+```
+
+* Transfer experiment results:
+```
+scp -r gulec@YOUR-NODE:/local/l4span/results/prague-downlink-300s .
+```
+
+* To run and analyze the logs of this downlink 300-seconds TCP CUBIC runs, run the following:
+```
+python3 summarize.py prague-downlink-300s
 ```
