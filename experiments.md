@@ -339,7 +339,6 @@ sudo ip netns exec ue1 iperf3 -c 10.45.1.1 -R -t 300 | tee /local/l4span/results
 docker exec open5gs_5gc ping -D -c 300 10.45.1.2 | tee /local/l4span/results/prague-downlink-300s/baseline-01-ping.txt
 ```
 
-
 *Issue:* To be able to kill `iperf`:
 ```
 docker exec open5gs_5gc pgrep -a -x iperf3
@@ -409,4 +408,133 @@ scp -r gulec@YOUR-NODE:/local/l4span/results/prague-downlink-300s .
 * To run and analyze the logs of this downlink 300-seconds TCP CUBIC runs, run the following:
 ```
 python3 summarize.py prague-downlink-300s
+```
+
+
+## TCP Prague Uplink Comparison
+
+- Create the Prague results folder:
+```
+mkdir -p /local/l4span/results/prague-uplink-300s
+```
+
+- Add RLC logging to `ue.conf`.
+```
+[log]
+rlc_level = debug
+rlc_hex_limit = 0
+filename = /tmp/ue.log
+```
+
+### Baseline RAN
+
+- To bring up the baseline RAN:
+```
+sudo /local/l4span/build-baseline/apps/cu/srscu -c /local/l4span/cu.yml
+sudo /local/l4span/build-baseline/apps/du/srsdu -c /local/l4span/du.yml
+```
+
+- Bring up the UE:
+```
+sudo /opt/srsRAN_4G/build/srsue/src/srsue /etc/srsran/ue.conf
+```
+- Start the `iperf3` server:
+```
+docker exec open5gs_5gc iperf3 -s -B 10.45.1.1
+```
+- Sample the sender’s TCP stats once per 0.2 second:
+```
+while true; do
+  date +%T.%3N
+  sudo ip netns exec ue1 ss -tin 'dport = :5201'
+  sleep 0.2
+done | tee /local/l4span/results/prague-uplink-300s/baseline-01-ss.txt
+```
+- UE start one 300-second TCP download:
+```
+sudo ip netns exec ue1 iperf3 -c 10.45.1.1 -t 300 | tee /local/l4span/results/prague-uplink-300s/baseline-01-iperf.txt
+```
+- Ping UE:
+```
+sudo ip netns exec ue1 ping -D -c 300 10.45.1.1 | tee /local/l4span/results/prague-uplink-300s/baseline-01-ping.txt
+```
+
+*Issue:* To be able to kill `iperf`:
+```
+docker exec open5gs_5gc pgrep -a -x iperf3
+docker exec open5gs_5gc kill -TERM <PID>
+```
+
+<!-- - To keep the queue occupancy log:
+```
+sudo cp /tmp/du.log /local/l4span/results/prague-downlink-300s/baseline-01-du.log
+grep -m 5 'queued_bytes=' /local/l4span/results/prague-downlink-300s/baseline-01-du.log
+``` -->
+- To keep the queue occupancy log:
+```
+sudo cp /tmp/ue.log /local/l4span/results/prague-uplink-300s/baseline-01-ue.log
+```
+
+* Transfer experiment results:
+```
+scp -r gulec@pc720.emulab.net:/local/l4span/results/prague-uplink-300s .
+```
+
+### L4Span RAN
+
+- To bring up the L4Span RAN:
+```
+sudo /local/l4span/build-l4span/apps/cu/srscu -c /local/l4span/cu.yml
+sudo /local/l4span/build-l4span/apps/du/srsdu -c /local/l4span/du.yml
+```
+
+- Bring up the UE:
+```
+sudo /opt/srsRAN_4G/build/srsue/src/srsue /etc/srsran/ue.conf
+```
+- Start the `iperf3` server:
+```
+docker exec open5gs_5gc iperf3 -s -B 10.45.1.1
+```
+- Sample the sender’s TCP stats once per 0.2 second:
+```
+while true; do
+  date +%T.%3N
+  sudo ip netns exec ue1 ss -tin 'dport = :5201'
+  sleep 0.2
+done | tee /local/l4span/results/prague-uplink-300s/l4span-01-ss.txt
+```
+- UE start one 300-second TCP download:
+```
+sudo ip netns exec ue1 iperf3 -c 10.45.1.1 -t 300 | tee /local/l4span/results/prague-uplink-300s/l4span-01-iperf.txt
+```
+- Ping UE:
+```
+sudo ip netns exec ue1 ping -D -c 300 10.45.1.1 | tee /local/l4span/results/prague-uplink-300s/l4span-01-ping.txt
+```
+
+*Issue:* To be able to kill `iperf`:
+```
+docker exec open5gs_5gc pgrep -a -x iperf3
+docker exec open5gs_5gc kill -TERM <PID>
+```
+<!-- - To keep the queue occupancy log:
+```
+sudo cp /tmp/du.log /local/l4span/results/prague-downlink-300s/l4span-01-du.log
+grep -m 5 'queued_bytes=' /local/l4span/results/prague-downlink-300s/l4span-01-du.log
+``` -->
+
+- To keep the queue occupancy log:
+```
+sudo cp /tmp/ue.log /local/l4span/results/prague-uplink-300s/l4span-01-ue.log
+```
+
+* Transfer experiment results:
+```
+scp -r gulec@YOUR-NODE:/local/l4span/results/prague-uplink-300s .
+```
+
+* To run and analyze the logs of this downlink 300-seconds TCP CUBIC runs, run the following:
+```
+python3 summarize.py prague-uplink-300s
 ```
