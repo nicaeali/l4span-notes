@@ -531,7 +531,7 @@ sudo cp /tmp/ue.log /local/l4span/results/prague-uplink-300s/l4span-01-ue.log
 
 * Transfer experiment results:
 ```
-scp -r gulec@YOUR-NODE:/local/l4span/results/prague-uplink-300s .
+scp -r gulec@pc720.emulab.net:/local/l4span/results/prague-uplink-300s .
 ```
 
 * To run and analyze the logs of this downlink 300-seconds TCP CUBIC runs, run the following:
